@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>Claude Usage</title>
+<style>
+  :root {
+    --label: rgba(0,0,0,.85); --secondary: rgba(0,0,0,.5); --tertiary: rgba(0,0,0,.26);
+    --tile: rgba(255,255,255,.55); --tile-border: rgba(0,0,0,.06); --track: rgba(0,0,0,.08);
+    --hover: rgba(0,0,0,.07); --accent: #007AFF; --orange: #FF9500; --red: #FF3B30; --green: #34C759;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --label: rgba(255,255,255,.88); --secondary: rgba(255,255,255,.55); --tertiary: rgba(255,255,255,.25);
+      --tile: rgba(255,255,255,.07); --tile-border: rgba(255,255,255,.07); --track: rgba(255,255,255,.12);
+      --hover: rgba(255,255,255,.1); --accent: #0A84FF; --orange: #FF9F0A; --red: #FF453A; --green: #30D158;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: transparent; font: 13px/1.3 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    color: var(--label); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; overflow: hidden; }
+  #root { padding: 12px; }
+  header { display: flex; align-items: center; gap: 8px; padding: 2px 2px 10px; -webkit-app-region: drag; }
+  header h1 { font-size: 13px; font-weight: 600; letter-spacing: -.01em; flex: 1; }
+  .badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--secondary);
+    border: 1px solid var(--tertiary); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
+  .icon-btn { -webkit-app-region: no-drag; width: 24px; height: 22px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--secondary); display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--hover); color: var(--label); }
+  .icon-btn.on { color: var(--accent); }
+  .icon-btn svg { width: 15px; height: 15px; }
+  .spin svg { animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+
+  .tile { background: var(--tile); border: .5px solid var(--tile-border); border-radius: 12px; padding: 12px; margin-bottom: 8px; }
+  .hero { display: flex; align-items: center; gap: 14px; }
+  .ring { position: relative; width: 76px; height: 76px; flex: none; }
+  .ring svg { width: 76px; height: 76px; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 8; stroke-linecap: round; }
+  .ring .track { stroke: var(--track); }
+  .ring .val { transition: stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1), stroke .3s; }
+  .ring .pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: system-ui, -apple-system, sans-serif; font-size: 19px; font-weight: 600; line-height: 1;
+    font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .ring .pct small { font-size: 11px; font-weight: 500; color: var(--secondary); margin-left: 1px; }
+  .hero .meta .k { font-weight: 600; font-size: 13px; }
+  .hero .meta .v { color: var(--secondary); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .hero .meta .v b { color: var(--label); font-weight: 500; }
+
+  .section-title { font-size: 11px; font-weight: 600; color: var(--secondary); margin: 2px 2px 8px; }
+  .row + .row { margin-top: 12px; }
+  .row .top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .row .name { font-weight: 500; }
+  .row .num { font-variant-numeric: tabular-nums; color: var(--secondary); font-size: 12px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 3px; transition: width .6s cubic-bezier(.2,.8,.2,1), background .3s; }
+  .row .sub { font-size: 11px; color: var(--secondary); margin-top: 5px; font-variant-numeric: tabular-nums; }
+
+  footer { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 0; font-size: 11px; color: var(--secondary); }
+  footer a { color: var(--accent); text-decoration: none; cursor: pointer; }
+  .err { color: var(--orange); }
+
+  .empty { text-align: center; padding: 26px 16px 18px; }
+  .empty .glyph { width: 44px; height: 44px; margin: 0 auto 12px; color: var(--secondary); }
+  .empty h2 { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .empty p { font-size: 12px; color: var(--secondary); margin-bottom: 14px; line-height: 1.4; }
+  .btn { -webkit-app-region: no-drag; font: 500 13px system-ui, -apple-system, sans-serif; color: #fff; background: var(--accent); border: 0; border-radius: 6px;
+    padding: 4px 14px; box-shadow: 0 .5px 1px rgba(0,0,0,.15), inset 0 .5px 0 rgba(255,255,255,.2); }
+  .btn:active { filter: brightness(.9); }
+  .skeleton { height: 92px; border-radius: 12px; background: var(--tile); margin-bottom: 8px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
+</style>
+</head>
+<body>
+<div id="root">
+  <header>
+    <h1>Claude Usage<span class="badge" id="plan" hidden></span></h1>
+    <button class="icon-btn" id="pin" title="Keep on desktop">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 1.8l4 4-2.1.9-2.6 2.6.3 3.1-1.4 1.4-2.6-2.6L2.3 14.7M5.8 11.2L3.2 8.6l1.4-1.4 3.1.3 2.6-2.6.9-2.1"/></svg>
+    </button>
+    <button class="icon-btn" id="refresh" title="Refresh">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3"/></svg>
+    </button>
+    <button class="icon-btn" id="more" title="Options">
+      <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
+    </button>
+  </header>
+  <main id="main"><div class="skeleton"></div><div class="skeleton" style="height:120px"></div></main>
+  <footer id="foot"></footer>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const C = 2 * Math.PI * 32;
+let last = null;
+
+const LABELS = {
+  seven_day: 'All models', seven_day_opus: 'Opus', seven_day_sonnet: 'Sonnet',
+  seven_day_oauth_apps: 'Claude Code & apps', seven_day_cowork: 'Cowork',
+};
+const color = (p) => p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--orange)' : 'var(--accent)';
+const pct = (u) => Math.max(0, Math.min(100, Math.round(u ?? 0)));
+
+function until(iso) {
+  if (!iso) return null;
+  const ms = new Date(iso) - Date.now();
+  if (ms <= 0) return 'now';
+  const m = Math.round(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  if (d >= 1) return `${d} day${d > 1 ? 's' : ''} ${h % 24} hr`;
+  if (h >= 1) return `${h} hr ${m % 60} min`;
+  return `${m} min`;
+}
+const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const day = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function ago(t) {
+  if (!t) return '';
+  const s = Math.round((Date.now() - t) / 1000);
+  return s < 10 ? 'Updated just now' : s < 60 ? `Updated ${s}s ago` : `Updated ${Math.round(s / 60)} min ago`;
+}
+
+function planName(caps = []) {
+  if (caps.includes('claude_max')) return 'Max';
+  if (caps.includes('claude_pro')) return 'Pro';
+  if (caps.includes('raven')) return 'Team';
+  return '';
+}
+
+function render(s) {
+  last = s;
+  $('pin').classList.toggle('on', !!s.pinned);
+  $('pin').title = s.pinned ? 'Unpin (hide when clicking away)' : 'Keep on desktop';
+  const plan = planName(s.org?.caps);
+  $('plan').hidden = !plan; $('plan').textContent = plan;
+
+  if (s.status === 'loading') return fit();
+  if (s.status === 'signed_out') {
+    $('main').innerHTML = `<div class="tile empty">
+      <svg class="glyph" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2"><circle cx="22" cy="22" r="18" opacity=".3"/><path d="M22 4a18 18 0 0 1 17.1 12.4" stroke-linecap="round"/></svg>
+      <h2>Sign in to see your usage</h2>
+      <p>Log in to claude.ai once. Your session stays on this Mac, in this app only.</p>
+      <button class="btn" onclick="usage.act('login')">Sign In…</button></div>`;
+    $('foot').innerHTML = '';
+    return fit();
+  }
+  if (s.status === 'error' && !s.data) {
+    $('main').innerHTML = `<div class="tile empty"><h2>Couldn't load usage</h2><p>${s.error || ''}</p>
+      <button class="btn" onclick="usage.act('refresh')">Try Again</button></div>`;
+    $('foot').innerHTML = '';
+    return fit();
+  }
+
+  const d = s.data || {};
+  const fh = d.five_hour;
+  const p = pct(fh?.utilization);
+  let html = `<div class="tile hero">
+    <div class="ring"><svg viewBox="0 0 76 76"><circle class="track" cx="38" cy="38" r="32"/>
+      <circle class="val" cx="38" cy="38" r="32" stroke="${color(p)}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - p / 100)}"/></svg>
+      <div class="pct">${fh ? p : '–'}<small>${fh ? '%' : ''}</small></div></div>
+    <div class="meta"><div class="k">Current session</div>
+      ${fh?.resets_at ? `<div class="v">Resets in <b>${until(fh.resets_at)}</b></div><div class="v">at ${clock(fh.resets_at)}</div>`
+                      : `<div class="v">${fh ? 'No active session' : 'Not available on this plan'}</div>`}
+    </div></div>`;
+
+  const weekly = Object.entries(d).filter(([k, v]) => k !== 'five_hour' && v && typeof v === 'object' && 'utilization' in v);
+  if (weekly.length) {
+    html += `<div class="tile"><div class="section-title">Weekly limits</div>` + weekly.map(([k, v]) => {
+      const q = pct(v.utilization);
+      const name = LABELS[k] || k.replace(/^seven_day_?/, '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()) || 'All models';
+      return `<div class="row"><div class="top"><span class="name">${name}</span><span class="num">${q}% used</span></div>
+        <div class="bar"><i style="width:${q}%;background:${color(q)}"></i></div>
+        ${v.resets_at ? `<div class="sub">Resets ${day(v.resets_at)}</div>` : ''}</div>`;
+    }).join('') + `</div>`;
+  }
+
+  const ex = d.extra_usage;
+  if (ex && ex.is_enabled && ex.monthly_limit) {
+    const q = pct((ex.used_credits / ex.monthly_limit) * 100);
+    html += `<div class="tile"><div class="row"><div class="top"><span class="name">Extra usage</span>
+      <span class="num">${(ex.used_credits / 100).toFixed(2)} / ${(ex.monthly_limit / 100).toFixed(2)}</span></div>
+      <div class="bar"><i style="width:${q}%;background:${color(q)}"></i></div></div></div>`;
+  }
+
+  $('main').innerHTML = html;
+  footer();
+  fit();
+}
+
+function footer() {
+  if (!last || last.status !== 'ok') return;
+  $('foot').innerHTML = `<span class="${last.error ? 'err' : ''}">${last.error ? '⚠︎ ' + last.error : ago(last.updatedAt)}</span>
+    <a onclick="usage.act('openSettings')">Usage settings ↗</a>`;
+}
+
+function fit() { requestAnimationFrame(() => usage.resize(document.getElementById('root').getBoundingClientRect().height)); }
+
+$('refresh').onclick = () => { $('refresh').classList.add('spin'); usage.act('refresh'); setTimeout(() => $('refresh').classList.remove('spin'), 900); };
+$('pin').onclick = () => usage.act('pin');
+$('more').onclick = () => usage.act('menu');
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') usage.act('hide'); });
+usage.onState(render);
+setInterval(() => { if (last) render(last); }, 30000);
+</script>
+</body>
+</html>
