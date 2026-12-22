@@ -4,6 +4,7 @@ A small macOS menu bar app that shows how much of your Claude plan you've used, 
 
 - **Menu bar ring:** fills up as your current 5-hour session is used, with the % next to it.
 - **Click it:** a frosted-glass popover shows the current session (with a reset countdown), your weekly limits (All models, Opus, Sonnet) and extra usage if you have it on.
+- **More than one Claude account?** Choose which one to watch in **⋯ → Account**.
 - **Pin it:** turns the popover into a floating widget you can drag anywhere. It stays on top and remembers where you put it.
 - Follows light/dark mode and refreshes every minute.
 

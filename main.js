@@ -11,10 +11,10 @@ const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 const REFRESH_MS = 60_000;
 const W = 320, H = 388;
 
-let tray, win, loginWin, timer;
+let tray, win, loginWin, quitting = false;
 let state = { status: 'loading', data: null, error: null, updatedAt: null, org: null };
 const prefsFile = () => path.join(app.getPath('userData'), 'prefs.json');
-let prefs = { pinned: false, pos: null, showPercentInMenuBar: true };
+let prefs = { pinned: false, pos: null, showPercentInMenuBar: true, org: null };
 
 // Open at Login via a per-user LaunchAgent (works without packaging the app)
 const agentFile = () => path.join(app.getPath("home"), "Library/LaunchAgents/com.claude-usage-widget.plist");
@@ -81,22 +81,26 @@ async function hasSession() {
 
 async function refresh() {
   try {
-    if (!(await hasSession())) { state = { ...state, status: 'signed_out' }; return push(); }
+    if (!(await hasSession())) { state = { ...state, status: 'signed_out', data: null, org: null }; return push(); }
     if (!state.org) {
-      const orgs = await api('/api/organizations');
-      const chatOrgs = orgs.filter(o => (o.capabilities || []).includes('chat'));
-      state.org = (chatOrgs[0] || orgs[0]) && { uuid: (chatOrgs[0] || orgs[0]).uuid, name: (chatOrgs[0] || orgs[0]).name, caps: (chatOrgs[0] || orgs[0]).capabilities || [] };
+      const all = (await api('/api/organizations')).map(o => ({ uuid: o.uuid, name: o.name, caps: o.capabilities || [] }));
+      const chat = all.filter(o => o.caps.includes('chat'));
+      state.orgs = chat.length ? chat : all;
+      state.org = state.orgs.find(o => o.uuid === prefs.org) || state.orgs[0];
+      if (!state.org) throw new Error('No Claude account found');
     }
-    const data = await api(`/api/organizations/${state.org.uuid}/usage`);
+    const { uuid } = state.org;
+    const data = await api(`/api/organizations/${uuid}/usage`);
+    if (state.org?.uuid !== uuid) return; // switched account or signed out while this was loading
     state = { ...state, status: 'ok', data, error: null, updatedAt: Date.now() };
   } catch (e) {
-    if (e.code === 'signed_out') state = { ...state, status: 'signed_out', org: null };
+    if (e.code === 'signed_out') state = { ...state, status: 'signed_out', data: null, org: null };
     else state = { ...state, status: state.data ? 'ok' : 'error', error: String(e.message || e) };
   }
   push();
 }
 
-function push() { updateTray(); if (win && !win.isDestroyed()) win.webContents.send('state', { ...state, pinned: prefs.pinned, prefs }); }
+function push() { updateTray(); if (win && !win.isDestroyed()) win.webContents.send('state', { ...state, pinned: prefs.pinned }); }
 
 // ---------- windows ----------
 function createWin() {
@@ -110,6 +114,8 @@ function createWin() {
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.loadFile('index.html');
   win.on('blur', () => { if (!prefs.pinned && !win.webContents.isDevToolsOpened()) win.hide(); });
+  // Cmd+W must hide the popover: once destroyed, the menu bar icon can't reopen it
+  win.on('close', (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
   win.on('moved', () => { if (prefs.pinned) { const [x, y] = win.getPosition(); prefs.pos = { x, y }; savePrefs(); } });
   win.webContents.on('did-finish-load', push);
 }
@@ -122,10 +128,20 @@ function positionUnderTray() {
   win.setPosition(x, Math.round(tb.y + tb.height + 4), false);
 }
 
+// The pinned spot may be on a monitor that is no longer connected; check the header, which is what you drag
+const onScreen = ({ x, y }) => screen.getAllDisplays().some(({ workArea: a }) =>
+  x + W / 2 >= a.x && x + W / 2 < a.x + a.width && y + 20 >= a.y && y + 20 < a.y + a.height);
+
 function showWin() {
-  if (prefs.pinned && prefs.pos) win.setPosition(prefs.pos.x, prefs.pos.y, false);
+  if (prefs.pinned && prefs.pos && onScreen(prefs.pos)) win.setPosition(prefs.pos.x, prefs.pos.y, false);
   else positionUnderTray();
   win.show(); win.focus(); refresh();
+}
+
+function switchOrg(uuid) {
+  prefs.org = uuid; savePrefs();
+  state = { ...state, status: 'loading', data: null, error: null, org: null };
+  push(); refresh();
 }
 
 function toggleWin() { if (win.isVisible() && !prefs.pinned) win.hide(); else showWin(); }
@@ -143,7 +159,7 @@ function openLogin() {
   loginWin.webContents.on('did-navigate', check);
   loginWin.webContents.on('did-navigate-in-page', check);
   // Open non-claude links (e.g. Google SSO popups) in the system browser instead
-  loginWin.webContents.setWindowOpenHandler(({ url }) => { if (!url.startsWith('https://claude.ai')) shell.openExternal(url); return { action: 'deny' }; });
+  loginWin.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://') && !url.startsWith('https://claude.ai')) shell.openExternal(url); return { action: 'deny' }; });
   loginWin.on('closed', () => { loginWin = null; });
 }
 
@@ -155,7 +171,9 @@ async function signOut() {
 
 function optionsMenu() {
   return Menu.buildFromTemplate([
-    { label: state.org ? `Account: ${state.org.name}` : 'Not signed in', enabled: false },
+    state.org && state.orgs.length > 1
+      ? { label: `Account: ${state.org.name}`, submenu: state.orgs.map(o => ({ label: o.name, type: 'radio', checked: o.uuid === state.org.uuid, click: () => switchOrg(o.uuid) })) }
+      : { label: state.org ? `Account: ${state.org.name}` : 'Not signed in', enabled: false },
     { type: 'separator' },
     { label: 'Show % in Menu Bar', type: 'checkbox', checked: prefs.showPercentInMenuBar, click: (m) => { prefs.showPercentInMenuBar = m.checked; savePrefs(); push(); } },
     { label: 'Open at Login', type: 'checkbox', checked: isLoginItem(), click: (m) => setLoginItem(m.checked) },
@@ -166,7 +184,10 @@ function optionsMenu() {
   ]);
 }
 
-ipcMain.on('resize', (_e, h) => { if (win && h > 80) win.setSize(W, Math.min(640, Math.ceil(h)), false); });
+ipcMain.on('resize', (_e, h) => {
+  const max = screen.getDisplayMatching(win.getBounds()).workArea.height - 12;
+  if (h > 80) win.setSize(W, Math.min(max, Math.ceil(h)), false);
+});
 
 ipcMain.on('action', (_e, a) => {
   if (a === 'refresh') refresh();
@@ -190,10 +211,11 @@ app.whenReady().then(() => {
   createWin();
   updateTray();
   refresh().then(() => { if (prefs.pinned || state.status === 'signed_out') showWin(); });
-  timer = setInterval(refresh, REFRESH_MS);
+  setInterval(refresh, REFRESH_MS);
   // also refresh after the Mac wakes up
   require('electron').powerMonitor.on('resume', refresh);
 });
 
+app.on('before-quit', () => { quitting = true; });
 app.on('window-all-closed', (e) => e.preventDefault());
 app.requestSingleInstanceLock() || app.quit();

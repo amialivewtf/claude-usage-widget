@@ -8,19 +8,21 @@
   :root {
     --label: rgba(0,0,0,.85); --secondary: rgba(0,0,0,.5); --tertiary: rgba(0,0,0,.26);
     --tile: rgba(255,255,255,.55); --tile-border: rgba(0,0,0,.06); --track: rgba(0,0,0,.08);
-    --hover: rgba(0,0,0,.07); --accent: #007AFF; --orange: #FF9500; --red: #FF3B30; --green: #34C759;
+    --hover: rgba(0,0,0,.07); --accent: #007AFF; --orange: #FF9500; --red: #FF3B30;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --label: rgba(255,255,255,.88); --secondary: rgba(255,255,255,.55); --tertiary: rgba(255,255,255,.25);
       --tile: rgba(255,255,255,.07); --tile-border: rgba(255,255,255,.07); --track: rgba(255,255,255,.12);
-      --hover: rgba(255,255,255,.1); --accent: #0A84FF; --orange: #FF9F0A; --red: #FF453A; --green: #30D158;
+      --hover: rgba(255,255,255,.1); --accent: #0A84FF; --orange: #FF9F0A; --red: #FF453A;
     }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { background: transparent; font: 13px/1.3 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     color: var(--label); -webkit-font-smoothing: antialiased; user-select: none; cursor: default; overflow: hidden; }
-  #root { padding: 12px; }
+  #root { padding: 12px; display: flex; flex-direction: column; max-height: 100vh; }
+  header, footer { flex: none; }
+  main { min-height: 0; overflow-y: auto; scrollbar-width: none; }
   header { display: flex; align-items: center; gap: 8px; padding: 2px 2px 10px; -webkit-app-region: drag; }
   header h1 { font-size: 13px; font-weight: 600; letter-spacing: -.01em; flex: 1; }
   .badge { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--secondary);
@@ -68,6 +70,21 @@
   .btn:active { filter: brightness(.9); }
   .skeleton { height: 92px; border-radius: 12px; background: var(--tile); margin-bottom: 8px; animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .5; } }
+  .pace { font-size: 12px; font-weight: 500; line-height: 1.35; padding: 0 4px 10px; }
+  .pace.warn { color: var(--orange); } .pace.bad { color: var(--red); }
+  .hero + .row.tight { margin-top: 12px; }
+  .barwrap { position: relative; }
+  .barwrap .now { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; border-radius: 1px; background: var(--label); opacity: .85; }
+  .sub.split { display: flex; justify-content: space-between; }
+  .sub.center { text-align: center; }
+  .top.click { cursor: pointer; } .top.click:hover .name { color: var(--accent); }
+  .chev { display: inline-block; color: var(--secondary); transition: transform .2s; margin-left: 2px; }
+  .chev.open { transform: rotate(90deg); }
+  .breakdown { margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: var(--hover); }
+  .brow { display: flex; justify-content: space-between; font-size: 12px; padding: 2px 0; }
+  .sub-row { margin-top: 10px; padding-left: 12px; border-left: 1.5px solid var(--track); }
+  .note { font-size: 11px; color: var(--secondary); margin-top: 10px; }
+  .warn-text { color: var(--orange); }
 </style>
 </head>
 <body>
@@ -84,9 +101,10 @@
       <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg>
     </button>
   </header>
-  <main id="main"><div class="skeleton"></div><div class="skeleton" style="height:120px"></div></main>
+  <main id="main"></main>
   <footer id="foot"></footer>
 </div>
+<script src="pace.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const C = 2 * Math.PI * 32;
@@ -96,8 +114,14 @@ const LABELS = {
   seven_day: 'All models', seven_day_opus: 'Opus', seven_day_sonnet: 'Sonnet',
   seven_day_oauth_apps: 'Claude Code & apps', seven_day_cowork: 'Cowork',
 };
+// Promotional credits come back under internal code names; give the known ones their real names
+const PROMO_LABELS = { maple_sundial: 'Claude Duet credit' };
+const HOUR = 3600e3, DAY = 24 * HOUR;
 const color = (p) => p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--orange)' : 'var(--accent)';
 const pct = (u) => Math.max(0, Math.min(100, Math.round(u ?? 0)));
+const money = (n) => '$' + (Math.round(n * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let breakdownOpen = false;
 
 function until(iso) {
   if (!iso) return null;
@@ -110,10 +134,22 @@ function until(iso) {
 }
 const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const day = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+const weekday = (iso) => new Date(iso).toLocaleDateString([], { weekday: 'long' });
+const dateOnly = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+function dur(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60);
+  return h ? `${h} hr ${m % 60} min` : `${m} min`;
+}
 function ago(t) {
   if (!t) return '';
   const s = Math.round((Date.now() - t) / 1000);
   return s < 10 ? 'Updated just now' : s < 60 ? `Updated ${s}s ago` : `Updated ${Math.round(s / 60)} min ago`;
+}
+// How far through a limit window we are (0–1), given when it resets and how long it lasts
+function elapsed(resetsAt, windowMs) {
+  if (!resetsAt) return null;
+  const start = new Date(resetsAt) - windowMs;
+  return Math.max(0, Math.min(1, (Date.now() - start) / windowMs));
 }
 
 function planName(caps = []) {
@@ -123,6 +159,26 @@ function planName(caps = []) {
   return '';
 }
 
+// "On track…" line, from weekly use compared with how much of the week has gone by
+function paceLine(w) {
+  if (!w || !w.resets_at) return '';
+  const u = (w.utilization_precise ?? w.utilization ?? 0) / 100;
+  const e = elapsed(w.resets_at, 7 * DAY);
+  const p = pace(u, e);
+  if (!p) return '';
+  if (p === 'reached') return `<div class="pace bad">Weekly limit reached. It resets ${weekday(w.resets_at)} at ${clock(w.resets_at)}.</div>`;
+  if (p === 'ok') return `<div class="pace">On track. You should reach ${weekday(w.resets_at)}'s reset with room to spare.</div>`;
+  if (p === 'close') return `<div class="pace warn">Cutting it close. You should just make it to ${weekday(w.resets_at)}'s reset.</div>`;
+  const hitAt = Date.now() + (1 - u) * (e * 7 * DAY) / u;
+  return `<div class="pace bad">At this pace you'll hit your weekly limit around ${day(new Date(hitAt).toISOString())}.</div>`;
+}
+
+// A usage bar with an optional "now" tick showing how far through the window we are
+function bar(q, nowFrac) {
+  return `<div class="barwrap"><div class="bar"><i style="width:${q}%;background:${color(q)}"></i></div>${
+    nowFrac != null ? `<b class="now" style="left:${(nowFrac * 100).toFixed(1)}%"></b>` : ''}</div>`;
+}
+
 function render(s) {
   last = s;
   $('pin').classList.toggle('on', !!s.pinned);
@@ -130,7 +186,11 @@ function render(s) {
   const plan = planName(s.org?.caps);
   $('plan').hidden = !plan; $('plan').textContent = plan;
 
-  if (s.status === 'loading') return fit();
+  if (s.status === 'loading') {
+    $('main').innerHTML = '<div class="skeleton"></div><div class="skeleton" style="height:120px"></div>';
+    $('foot').innerHTML = '';
+    return fit();
+  }
   if (s.status === 'signed_out') {
     $('main').innerHTML = `<div class="tile empty">
       <svg class="glyph" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="2"><circle cx="22" cy="22" r="18" opacity=".3"/><path d="M22 4a18 18 0 0 1 17.1 12.4" stroke-linecap="round"/></svg>
@@ -141,7 +201,7 @@ function render(s) {
     return fit();
   }
   if (s.status === 'error' && !s.data) {
-    $('main').innerHTML = `<div class="tile empty"><h2>Couldn't load usage</h2><p>${s.error || ''}</p>
+    $('main').innerHTML = `<div class="tile empty"><h2>Couldn't load usage</h2><p>${esc(s.error)}</p>
       <button class="btn" onclick="usage.act('refresh')">Try Again</button></div>`;
     $('foot').innerHTML = '';
     return fit();
@@ -150,32 +210,74 @@ function render(s) {
   const d = s.data || {};
   const fh = d.five_hour;
   const p = pct(fh?.utilization);
-  let html = `<div class="tile hero">
+  const sessE = elapsed(fh?.resets_at, 5 * HOUR);
+  let html = paceLine(d.seven_day);
+
+  // Current session: ring + countdown + "now" position in the 5-hour window
+  html += `<div class="tile"><div class="hero">
     <div class="ring"><svg viewBox="0 0 76 76"><circle class="track" cx="38" cy="38" r="32"/>
       <circle class="val" cx="38" cy="38" r="32" stroke="${color(p)}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - p / 100)}"/></svg>
       <div class="pct">${fh ? p : '–'}<small>${fh ? '%' : ''}</small></div></div>
     <div class="meta"><div class="k">Current session</div>
       ${fh?.resets_at ? `<div class="v">Resets in <b>${until(fh.resets_at)}</b></div><div class="v">at ${clock(fh.resets_at)}</div>`
                       : `<div class="v">${fh ? 'No active session' : 'Not available on this plan'}</div>`}
-    </div></div>`;
+    </div></div>
+    ${fh?.resets_at ? `<div class="row tight">${bar(p, sessE)}<div class="sub center">Now: ${dur(sessE * 5 * HOUR)} of 5 hr</div></div>` : ''}
+  </div>`;
 
-  const weekly = Object.entries(d).filter(([k, v]) => k !== 'five_hour' && v && typeof v === 'object' && 'utilization' in v);
+  // Weekly limits (only the seven_day_* fields that are real percentage limits)
+  const weekly = Object.entries(d).filter(([k, v]) => /^seven_day/.test(k) && v && typeof v === 'object'
+    && v.utilization != null && v.limit_dollars == null);
   if (weekly.length) {
+    const rows = d.seven_day_breakdown?.rows || [];
     html += `<div class="tile"><div class="section-title">Weekly limits</div>` + weekly.map(([k, v]) => {
       const q = pct(v.utilization);
-      const name = LABELS[k] || k.replace(/^seven_day_?/, '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase()) || 'All models';
-      return `<div class="row"><div class="top"><span class="name">${name}</span><span class="num">${q}% used</span></div>
-        <div class="bar"><i style="width:${q}%;background:${color(q)}"></i></div>
-        ${v.resets_at ? `<div class="sub">Resets ${day(v.resets_at)}</div>` : ''}</div>`;
+      const name = LABELS[k] || k.replace(/^seven_day_?/, '').replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase());
+      const isAll = k === 'seven_day';
+      const wE = elapsed(v.resets_at, 7 * DAY);
+      const expandable = isAll && rows.length;
+      return `<div class="row">
+        <div class="top${expandable ? ' click' : ''}" ${expandable ? 'onclick="toggleBreakdown()"' : ''}>
+          <span class="name">${esc(name)}${expandable ? ` <span class="chev${breakdownOpen ? ' open' : ''}">›</span>` : ''}</span>
+          <span class="num">${q}% used</span></div>
+        ${bar(q, isAll ? wE : null)}
+        <div class="sub split"><span>${v.resets_at ? `Resets ${day(v.resets_at)}` : ''}</span>${isAll && wE != null ? `<span>Now: day ${Math.min(7, Math.floor(wE * 7) + 1)} of 7</span>` : ''}</div>
+        ${expandable && breakdownOpen ? `<div class="breakdown">${rows.map(r => `
+          <div class="brow"><span>${esc(r.display_name || r.key)}</span><span class="num">${r.percent ?? 0}% of usage · ${r.percent_of_limit ?? 0}% of limit</span></div>`).join('')}</div>` : ''}
+      </div>`;
     }).join('') + `</div>`;
   }
 
+  // Promotional credits ("Usage we're covering for you"): any field with a dollar limit
+  const promos = Object.entries(d).filter(([, v]) => v && typeof v === 'object' && !Array.isArray(v)
+    && v.limit_dollars != null && v.used_dollars != null && !v.listed_only);
+  if (promos.length) {
+    html += `<div class="tile"><div class="section-title">Usage we're covering for you</div>` + promos.map(([k, v]) => {
+      const q = pct((v.used_dollars / v.limit_dollars) * 100);
+      let out = `<div class="row"><div class="top"><span class="name">${esc(PROMO_LABELS[k] || 'Promotional credit')}</span>
+          <span class="num">${money(v.used_dollars)} / ${money(v.limit_dollars)}</span></div>
+        ${bar(q)}
+        <div class="sub split"><span>${v.resets_at ? `Resets ${day(v.resets_at)}` : ''}</span>${v.ends_at ? `<span>Ends ${dateOnly(v.ends_at)}</span>` : ''}</div>`;
+      if (v.daily_limit_dollars != null && v.daily_remaining_dollars != null) {
+        const used = Math.max(0, v.daily_limit_dollars - v.daily_remaining_dollars);
+        const dq = pct((used / v.daily_limit_dollars) * 100);
+        out += `<div class="row sub-row"><div class="top"><span class="name">24-hour limit</span>
+            <span class="num">${money(used)} / ${money(v.daily_limit_dollars)}</span></div>
+          ${bar(dq)}
+          ${v.daily_resets_at ? `<div class="sub">Resets ${day(v.daily_resets_at)}</div>` : ''}</div>`;
+      }
+      if (v.state && v.state !== 'available') out += `<div class="sub warn-text">Status: ${esc(v.state.replace(/_/g, ' '))}${v.available_again_at ? `, back ${day(v.available_again_at)}` : ''}</div>`;
+      return out + `</div>`;
+    }).join('') + `<div class="note">Doesn't count toward your 5-hour or weekly limit.</div></div>`;
+  }
+
+  // Extra (paid) usage, only when it's switched on
   const ex = d.extra_usage;
   if (ex && ex.is_enabled && ex.monthly_limit) {
     const q = pct((ex.used_credits / ex.monthly_limit) * 100);
     html += `<div class="tile"><div class="row"><div class="top"><span class="name">Extra usage</span>
       <span class="num">${(ex.used_credits / 100).toFixed(2)} / ${(ex.monthly_limit / 100).toFixed(2)}</span></div>
-      <div class="bar"><i style="width:${q}%;background:${color(q)}"></i></div></div></div>`;
+      ${bar(q)}</div></div>`;
   }
 
   $('main').innerHTML = html;
@@ -183,13 +285,16 @@ function render(s) {
   fit();
 }
 
+function toggleBreakdown() { breakdownOpen = !breakdownOpen; if (last) render(last); }
+
 function footer() {
   if (!last || last.status !== 'ok') return;
-  $('foot').innerHTML = `<span class="${last.error ? 'err' : ''}">${last.error ? '⚠︎ ' + last.error : ago(last.updatedAt)}</span>
+  $('foot').innerHTML = `<span class="${last.error ? 'err' : ''}">${last.error ? '⚠︎ ' + esc(last.error) : ago(last.updatedAt)}</span>
     <a onclick="usage.act('openSettings')">Usage settings ↗</a>`;
 }
 
-function fit() { requestAnimationFrame(() => usage.resize(document.getElementById('root').getBoundingClientRect().height)); }
+// Ask for the full content height; the app caps it at the screen and the middle scrolls
+function fit() { requestAnimationFrame(() => usage.resize(24 + document.querySelector('header').offsetHeight + $('main').scrollHeight + $('foot').offsetHeight)); }
 
 $('refresh').onclick = () => { $('refresh').classList.add('spin'); usage.act('refresh'); setTimeout(() => $('refresh').classList.remove('spin'), 900); };
 $('pin').onclick = () => usage.act('pin');
